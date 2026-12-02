@@ -68,15 +68,15 @@ async function listLocalMediaRaw(){const d=await openMediaDB();return new Promis
 async function listLocalMedia(){await purgeExpiredLocalMedia();return (await listLocalMediaRaw()).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));}
 async function showLocalGallery(){const root=$("gallery-grid");root.replaceChildren();$("media-save-mode").value=getMediaSaveMode();try{const items=await listLocalMedia();if(!items.length){root.textContent=getMediaSaveMode()==="none"?"Automatic saving is off. Change the setting to Auto or Save for a day to archive media you view.":"Photos and videos you open will be saved here on this browser. Nothing has been archived yet.";openDialog("gallery-dialog");return;}for(const item of items){const card=document.createElement("div");card.className="gallery-card";const url=URL.createObjectURL(item.blob);if(item.type==="image"){const img=document.createElement("img");img.src=url;img.alt=item.name;card.append(img);}else if(item.type==="video"){const v=document.createElement("video");v.src=url;v.controls=true;card.append(v);}else{const a=document.createElement("a");a.href=url;a.textContent="📎 "+item.name;a.target="_blank";card.append(a);}const date=document.createElement("small");date.textContent=new Date(item.created_at).toLocaleString();const save=document.createElement("a");save.href=url;save.download=item.name||"quietchat-media";save.textContent="Save to computer";card.append(date,save);root.append(card);}openDialog("gallery-dialog");}catch(e){toast("Couldn't open local media library in this browser.");}}
 function showMessageNotification(m){if(!m||m.sender_id===user?.id||!document.hidden)return;if(localStorage.getItem("quietchat-notifications-enabled")!=="yes")return;
-  try{const muted=JSON.parse(localStorage.getItem("quietchat-muted-chats-"+user.id)||"[]");if(muted.includes(m.chat_id))return;}catch{}const body=m.attachment_type?`Sent a ${m.attachment_type}.`:String(m.body||"New message").slice(0,120);if("Notification" in window&&Notification.permission==="granted"){try{new Notification(activeChat?.title||"New QuietChat message",{body,tag:"quietchat-"+m.id});}catch{}}}
-const cussingToggle=$("settings-cussing-filter");
-if(cussingToggle){cussingToggle.checked=cussingFilterEnabled();cussingToggle.addEventListener("change",()=>{try{localStorage.setItem("quietchat-cussing-filter",String(cussingToggle.checked));}catch{};if(activeChat)selectChat(activeChat);toast(cussingToggle.checked?"Cussing filter enabled on this device.":"Cussing filter turned off.");});}
+  try{const muted=JSON.parse(localStorage.getItem("quietchat-muted-chats-"+user.id)||"[]");if(muted.includes(m.chat_id))return;}catch{}const body=m.attachment_type?`Sent a ${m.attachment_type}.`:filterCussing(String(m.body||"New message").slice(0,120));if("Notification" in window&&Notification.permission==="granted"){try{new Notification(activeChat?.title||"New QuietChat message",{body,tag:"quietchat-"+m.id});}catch{}}}
 function checkFirstWarning(){if(!localStorage.getItem("quietchat-warning-accepted-v1"))openDialog("safety-warning-dialog");}
 
 // Best-effort profanity filter: catches common spelling, leetspeak, repeated-letter,
 // and punctuation/space-separated variants. No text filter can catch every evasion.
 const SWEAR_PATTERNS=[
   /\bf[\W_]*[uüv\*4@]+[\W_]*c[\W_]*k(?:[\W_]*(?:i|1|!)[\W_]*n[\W_]*g|[\W_]*e[\W_]*d|[\W_]*e[\W_]*r|[\W_]*e[\W_]*r[\W_]*s)?\b/gi,
+  /\bn[\W_]*[i1!|]+[\W_]*g[\W_]*g[\W_]*(?:e[\W_]*r|a)(?:[\W_]*s)?\b/gi,
+  /\b(?:a[\W_]*s[\W_]*s|a[\W_]*r[\W_]*s[\W_]*e)\b/gi,
   /\bs[\W_]*h[\W_]*[i1!|]+[\W_]*t(?:[\W_]*t[\W_]*y|[\W_]*t[\W_]*i[\W_]*n[\W_]*g|[\W_]*s)?\b/gi,
   /\bb[\W_]*[i1!|]+[\W_]*t[\W_]*c[\W_]*h(?:[\W_]*e[\W_]*s)?\b/gi,
   /\ba[\W_]*s[\W_]*s[\W_]*h[\W_]*[o0]+[\W_]*l[\W_]*e\b/gi,
@@ -88,8 +88,11 @@ const SWEAR_PATTERNS=[
   /\bb[\W_]*[uüv]+[\W_]*l[\W_]*l[\W_]*s[\W_]*h[\W_]*[i1!|]+[\W_]*t\b/gi,
   /\b(?:w[\W_]*h[\W_]*o[\W_]*r[\W_]*e|s[\W_]*l[\W_]*u[\W_]*t|p[\W_]*i[\W_]*s[\W_]*s|d[\W_]*[i1!|]+[\W_]*l[\W_]*d[\W_]*o|c[\W_]*o[\W_]*c[\W_]*k|t[\W_]*w[\W_]*a[\W_]*t)\b/gi
 ];
-function cussingFilterEnabled(){try{return localStorage.getItem("quietchat-cussing-filter")==="true";}catch{return false;}}
-function filterCussing(text){if(!cussingFilterEnabled())return String(text);return SWEAR_PATTERNS.reduce((value,pattern)=>value.replace(pattern,"••••"),String(text));}
+function cussingFilterEnabled(){return true;}
+function filterCussing(text){
+  let cleaned=SWEAR_PATTERNS.reduce((value,pattern)=>value.replace(pattern,""),String(text??""));
+  return cleaned.replace(/[ \t]{2,}/g," ").replace(/\s+([,.;!?])/g,"$1").trim();
+}
 function setProfile(name){username=name;$("my-name").textContent=name;$("my-avatar").textContent=initials(name);}
 function openDialog(id){$(id).showModal();}
 const AUTO_SCROLL_KEY="quietchat-auto-scroll-v1";
@@ -415,7 +418,7 @@ async function renderMessage(m){
   scrollMessagesToBottom();
 }
 $("message-form").addEventListener("submit",async e=>{
-  e.preventDefault();if(!activeChat)return;const input=$("message-input"),body=input.value.trim();if(!body)return;
+  e.preventDefault();if(!activeChat)return;const input=$("message-input"),body=filterCussing(input.value.trim());if(!body)return;
   input.disabled=true;
   const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body});
   input.disabled=false;if(error){toast("Message didn't send. Check your connection.");return;}input.value="";input.style.height="auto";input.focus();
@@ -460,7 +463,7 @@ async function sendAttachment(file, forcedType=null){
     }
     path="r2:"+ticket.path;
     const body=actualType==="image"?"📷 Photo":actualType==="video"?"🎬 Video":actualType==="audio"?"🎙 Voice memo":"📎 File: "+file.name.slice(0,180);
-    const {error}=await db.from("messages").insert({chat_id:chatId,sender_id:user.id,body,attachment_path:path,attachment_type:actualType,attachment_name:file.name.slice(0,255)});
+    const {error}=await db.from("messages").insert({chat_id:chatId,sender_id:user.id,body:filterCussing(body),attachment_path:path,attachment_type:actualType,attachment_name:file.name.slice(0,255)});
     if(error){console.error("Message save after upload failed",error);toast("Uploaded, but the message failed to save: "+error.message);}
     else toast(actualType==="audio"?"Voice memo sent!":actualType==="image"?"Photo sent!":actualType==="video"?"Video sent!":"File sent!");
   } catch(err) {
@@ -800,7 +803,7 @@ async function startCallForChat(chat,sendInvite=true){
     appUrl.searchParams.set("call",chat.id);
     appUrl.hash="";
     const inviteText="📹 Join my QuietChat video call (no account needed): "+currentCallUrl+"\\nOpen QuietChat chat: "+appUrl.toString();
-    const {error}=await db.from("messages").insert({chat_id:chat.id,sender_id:user.id,body:inviteText});
+    const {error}=await db.from("messages").insert({chat_id:chat.id,sender_id:user.id,body:filterCussing(inviteText)});
     toast(error?"Call opened, but the invite could not be sent to chat.":"VDO.Ninja call invite sent in chat.");
   }
 }
@@ -811,7 +814,7 @@ $("call-share-link-btn").addEventListener("click",async()=>{
   if(!link||!activeChat)return;
   let parsed;try{parsed=new URL(link.trim());}catch{toast("That does not look like a valid meeting link.");return;}
   if(!["https:","http:"].includes(parsed.protocol)){toast("Please use a web meeting link.");return;}
-  const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:"🎥 Join my other video meeting: "+parsed.href});
+  const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:filterCussing("🎥 Join my other video meeting: "+parsed.href)});
   if(error)toast("Could not share that meeting link.");else{toast("Meeting link shared in chat.");window.open(parsed.href,"_blank","noopener,noreferrer");}
 });
 $("end-call-btn").addEventListener("click",()=>closeDialog("call-dialog"));
@@ -903,7 +906,7 @@ window.addEventListener("message",async(event)=>{
   if(event.origin!==window.location.origin||event.source!==$("arcade-inline-frame")?.contentWindow)return;
   const data=event.data;if(data?.type!=="quietchat-arcade-invite"||!user||!activeChat||data.chatId!==activeChat.id)return;
   const message="🎮 "+username+" started "+data.game+" in QuietChat Arcade! Join up to 4 players: "+data.url+" (Room code: "+data.roomCode+")";
-  const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:message});
+  const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:filterCussing(message)});
   if(error)toast("Room was created, but the invite couldn't be sent to this chat.");
   else toast("Arcade invite sent to "+(activeChat.title||"this chat")+"!");
 });
@@ -1165,7 +1168,7 @@ $("help-done-btn")?.addEventListener("click",()=>closeDialog("help-dialog"));
     if(!activeChat||!user){toast("Open a chat before sending a game invite.");return;}
     let url;try{url=new URL(link);}catch{toast("Paste a valid Game Night room invite link first.");return;}
     if(url.protocol!=="https:"||(url.hostname!=="gamenight.zone"&&!url.hostname.endsWith(".gamenight.zone"))){toast("Please paste a secure Game Night invite link.");return;}
-    const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:"🎮 Join my Game Night room: "+url.href});
+    const {error}=await db.from("messages").insert({chat_id:activeChat.id,sender_id:user.id,body:filterCussing("🎮 Join my Game Night room: "+url.href)});
     if(error){toast("Couldn't send the invite. Try again.");return;}
     byId("game-night-room-link").value="";await refreshActiveChatMessages(activeChat.id);toast("Game Night invite sent to this chat.");
   });
